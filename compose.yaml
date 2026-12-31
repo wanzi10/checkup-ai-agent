@@ -1,0 +1,68 @@
+name: checkup
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: checkup
+      MYSQL_USER: checkup
+      MYSQL_PASSWORD: ${CHECKUP_DB_PASSWORD:?set database password}
+      MYSQL_ROOT_PASSWORD: ${CHECKUP_ROOT_PASSWORD:?set root password}
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD","mysqladmin","ping","-h","localhost"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--maxmemory","64mb","--maxmemory-policy","allkeys-lru"]
+    restart: unless-stopped
+  backend:
+    build: .
+    depends_on:
+      mysql: {condition: service_healthy}
+    environment:
+      CHECKUP_BIND: 0.0.0.0
+      CHECKUP_DEMO: ${CHECKUP_DEMO:-false}
+      CHECKUP_ADMIN_PASSWORD: ${CHECKUP_ADMIN_PASSWORD:?set initial admin password}
+      CHECKUP_DB_URL: jdbc:mysql://mysql:3306/checkup?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+      CHECKUP_DB_USER: checkup
+      CHECKUP_DB_PASSWORD: ${CHECKUP_DB_PASSWORD}
+      CHECKUP_AGENT_URL: http://agent:18737
+      CHECKUP_CHAT_URL: ${CHECKUP_CHAT_URL:-http://model:11434/v1/chat/completions}
+      CHECKUP_CHAT_MODEL: ${CHECKUP_CHAT_MODEL:-qwen3:8b}
+    restart: unless-stopped
+  agent:
+    build: ./agent
+    depends_on: [redis]
+    environment:
+      CHECKUP_BACKEND: http://backend:18735
+      CHECKUP_CHAT_URL: ${CHECKUP_CHAT_URL:-http://model:11434/v1/chat/completions}
+      CHECKUP_CHAT_MODEL: ${CHECKUP_CHAT_MODEL:-qwen3:8b}
+      CHECKUP_CHAT_KEY: ${CHECKUP_CHAT_KEY:-}
+      REDIS_URL: redis://redis:6379/0
+      CHECKUP_EMBEDDING_PROVIDER: ${CHECKUP_EMBEDDING_PROVIDER:-fastembed}
+      CHECKUP_FASTEMBED_MODEL: ${CHECKUP_FASTEMBED_MODEL:-BAAI/bge-small-zh-v1.5}
+      CHECKUP_EMBEDDING_MODEL: ${CHECKUP_EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      CHECKUP_EMBEDDING_URL: ${CHECKUP_EMBEDDING_URL:-}
+      CHECKUP_EMBEDDING_LOCAL_ONLY: ${CHECKUP_EMBEDDING_LOCAL_ONLY:-0}
+      CHECKUP_VECTOR_URL: ${CHECKUP_VECTOR_URL:-}
+    volumes: [agent-data:/state]
+    restart: unless-stopped
+  web:
+    image: nginx:stable-alpine
+    depends_on: [backend,agent]
+    ports: ["${CHECKUP_WEB_BIND:-127.0.0.1}:${CHECKUP_WEB_PORT:-8080}:8080"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    restart: unless-stopped
+  model:
+    image: ollama/ollama
+    profiles: [local-model]
+    volumes: [model-data:/root/.ollama]
+    restart: unless-stopped
+volumes:
+  mysql-data: {}
+  agent-data: {}
+  model-data: {}
+

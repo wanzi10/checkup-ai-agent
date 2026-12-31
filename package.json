@@ -1,0 +1,1 @@
+{"name":"checkup-center-ui","version":"1.0.0","private":true,"dependencies":{"qrcode":"^1.5.1","vue":"3.5.13"},"scripts":{"postinstall":"node copy-vue.cjs"},"devDependencies":{"esbuild":"^0.28.2","playwright-core":"^1.66.1"}}

@@ -1,0 +1,5 @@
+**
+!target/
+target/*
+!target/checkup-center-2.0.0.jar
+

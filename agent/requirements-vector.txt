@@ -1,0 +1,2 @@
+qdrant-client[fastembed]==1.21.0
+fastembed==0.10.1
