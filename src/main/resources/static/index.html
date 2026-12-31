@@ -1,12 +1,170 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>青禾体检 · 预约中心</title><link rel="stylesheet" href="/style.css"></head><body><div id="app" v-cloak>
-<header><strong>青禾体检</strong><span>预约服务中心</span><button v-if="me" :disabled="busy" @click="logout">退出 {{me}}</button></header>
-<main><template v-if="!me"><h1>登录预约中心</h1><p>使用会员或运营账号登录</p><form @submit.prevent="login"><label>用户名<input v-model="user" autocomplete="username" required></label><label>密码<input type="password" v-model="pass" required></label><button :disabled="busy">登录</button><button type="button" :disabled="busy" @click="register">注册会员</button></form></template>
-<template v-else><nav><button v-for="t in tabs" :disabled="busy" :class="{on:tab===t}" @click="tab=t">{{t}}</button></nav>
-<section v-if="tab===tabs[0]"><h1>{{me==='admin'?'排班与名额':'选择体检时段'}}</h1><div class="grid"><article v-for="s in slots" :key="s.id"><small>时段 #{{s.id}} · {{s.site_name}} · {{s.visit_day}} · {{s.start_time}}</small><h2>{{s.package_name}}</h2><p>剩余 {{s.capacity-s.booked}} / {{s.capacity}} 个名额</p><form v-if="me==='admin'" @submit.prevent="capacity(s)"><label>总名额<input type="number" v-model.number="s.edit" :min="s.booked" max="999" required></label><button :disabled="busy">保存</button></form><button v-else :disabled="busy || s.booked>=s.capacity || has(s.id)" @click="book(s)">{{has(s.id)?'已预约':'预约此时段'}}</button></article></div></section>
-<section v-if="tab===tabs[1]"><h1>{{tabs[1]}}</h1><img v-if="paymentQr" :src="paymentQr" alt="微信支付二维码"><p v-if="!orders.length">暂无预约记录</p><article v-for="o in orders"><small>#{{o.id}} · {{o.owner_name}}</small><h2>{{o.package_name}}</h2><p>{{o.visit_day}} {{o.start_time}} · {{o.active?'已预约':'已取消'}}</p><p>{{stateLabel(o.status)}} · ¥{{money(o.amount_cents)}}</p><p v-if="o.report">报告 · {{o.report}}</p>
-<button :disabled="busy" v-if="o.status==='UNPAID' && payMode==='demo' && me!=='admin'" @click="change('/orders/'+o.id+'/pay','POST',null,'模拟支付成功')">模拟支付</button>
-<button :disabled="busy" v-if="payMode==='wechat' && me!=='admin' && ['PENDING','UNPAID'].includes(o.status)" @click="wechat(o)">微信扫码支付</button><button :disabled="busy" v-if="o.status==='PENDING'" @click="change('/payments/'+o.id+'/sync','POST',null,'状态已更新')">更新支付状态</button>
-<button :disabled="busy" v-if="me==='admin' && ['PAID','LEGACY'].includes(o.status)" @click="publish(o)">发布报告</button>
-<button :disabled="busy" v-if="o.active && !o.report && me!=='admin'" @click="cancel(o)">取消预约</button></article></section>
-<section v-if="tab===tabs[2]"><h1>预约助手</h1><p>查询个人预约，或检索预约、取消和签到规则。</p><form @submit.prevent="ask"><label>你的问题<input v-model="q" required placeholder="怎么取消预约？"></label><button :disabled="busy">查询</button></form><article v-for="a in history"><strong>{{a.question}}</strong><p><small>{{a.mode}}</small></p><p class="pre">{{a.answer}}</p><p v-if="a.retrieval_mode"><small>检索：{{a.retrieval_mode}} · {{a.embedding_model}} · {{a.vector_used?'真实向量':'稀疏/降级'}}</small></p><details v-if="a.trace?.length"><summary>查看 Agent 工具执行轨迹</summary><ol><li v-for="step in a.trace">{{step.tool}}</li></ol></details><details v-if="a.sources?.length"><summary>查看来源</summary><p v-for="s in a.sources">{{s.title}} · v{{s.version}} · {{s.text}}</p></details><button :disabled="busy" v-if="a.proposal && !a.confirmed" @click="confirmAction(a)">确认执行</button></article></section><section v-if="tab===tabs[3]"><h1>套餐与机构</h1><article v-for="p in catalog.packs"><h2>{{p.name}}</h2><p>{{p.description}}</p><p>活动价 ¥{{money(p.price_cents-p.discount_cents)}} · {{p.items.map(i=>i.name).join("、")}}</p></article><article v-for="s in catalog.sites"><h2>{{s.name}}</h2><p>{{s.address}}</p></article></section>
-<clinic-workspace v-if="tab===tabs[4]" :vm="$root"></clinic-workspace></template><p role="status">{{msg}}</p></main></div><script src="/vue.global.prod.js"></script><script src="/qrcode.min.js"></script><script src="/workspace.js"></script><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>青禾体检 · 预约服务中心</title>
+  <meta name="theme-color" content="#f3f8f7">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">✚</span>
+      <div class="brand-copy"><strong>青禾体检</strong><span>预约服务中心</span></div>
+    </div>
+    <div class="topbar-actions">
+      <span class="topbar-tag">{{me==='admin'?'运营管理端':'会员预约服务'}}</span>
+      <button v-if="me" class="secondary-button" :disabled="busy" @click="logout">退出 {{me}}</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <template v-if="!me">
+      <section class="login-layout">
+        <div class="hero login-hero">
+          <p class="eyebrow">QINGHE HEALTH · 预约服务中心</p>
+          <h1>从一次安心体检开始</h1>
+          <p class="subtitle">在线选择体检套餐与时段，轻松管理预约与结果。</p>
+          <div class="login-feature-list">
+            <div><span class="feature-icon" aria-hidden="true">01</span><div><strong>便捷预约</strong><p>查看机构、套餐及实时可约名额</p></div></div>
+            <div><span class="feature-icon" aria-hidden="true">02</span><div><strong>全程管理</strong><p>查看个人订单、支付状态及报告</p></div></div>
+            <div><span class="feature-icon" aria-hidden="true">03</span><div><strong>智能服务</strong><p>咨询预约规则、比较套餐与安排时段</p></div></div>
+          </div>
+          <p class="subtle">预约助手仅提供业务咨询，不提供医学诊断建议。</p>
+        </div>
+        <div class="panel login-panel">
+          <p class="eyebrow">欢迎使用</p>
+          <h1>登录预约中心</h1>
+          <p class="subtitle">使用会员或运营账号登录</p>
+          <form class="login-form" @submit.prevent="login">
+            <label>用户名<input v-model="user" autocomplete="username" required placeholder="请输入用户名"></label>
+            <label>密码<input type="password" v-model="pass" required placeholder="请输入密码" autocomplete="current-password"></label>
+            <button :disabled="busy">登录</button>
+            <button class="secondary-button" type="button" :disabled="busy" @click="register">注册会员</button>
+          </form>
+        </div>
+      </section>
+    </template>
+
+    <template v-else>
+      <div class="hero dashboard-hero">
+        <div class="hero-copy">
+          <p class="eyebrow">{{me==='admin'?'青禾体检 · 运营中心':'青禾体检 · 健康服务'}}</p>
+          <h1>{{me==='admin'?'运营管理中心':'欢迎来到青禾体检'}}</h1>
+          <p class="subtitle">{{me==='admin'?'统一管理机构、套餐、预约及会员服务。':'选择适合您的体检安排，在线查看预约和服务进度。'}}</p>
+        </div>
+        <div class="stat-strip" aria-label="服务概览">
+          <div class="stat-card"><span>{{me==='admin'?'当前预约':'有效预约'}}</span><strong>{{me==='admin'?visibleStats.total:visibleOrders.filter(o=>o.active).length}}</strong></div>
+          <div class="stat-card"><span>服务机构</span><strong>{{visibleCatalog.sites.length}}</strong></div>
+          <div class="stat-card"><span>可约时段</span><strong>{{visibleSlots.filter(s=>s.capacity>s.booked).length}}</strong></div>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="主要功能">
+        <button v-for="t in tabs" :key="t" :disabled="busy" :class="{on:tab===t}" :aria-current="tab===t?'page':null" @click="tab=t">{{t}}</button>
+      </nav>
+      <aside v-if="me==='admin'" class="view-tools">
+        <label class="switch-label"><input type="checkbox" v-model="showTestData">显示验收测试数据</label>
+        <small v-if="!showTestData">正常演示模式 · 已隐藏 {{hiddenCount}} 条测试目录/知识库记录</small><small v-else>当前显示全部测试记录</small>
+      </aside>
+
+      <section v-if="tab===tabs[0]" class="content-section">
+        <div class="section-heading">
+          <div><p class="eyebrow">{{me==='admin'?'排班管理':'在线预约'}}</p><h1>{{me==='admin'?'排班与名额':'选择体检时段'}}</h1><p class="subtitle">{{me==='admin'?'维护可约时段与总名额。':'查看机构、日期与余量后选择合适的时段。'}}</p></div>
+          <span class="badge">{{visibleSlots.length}} 个时段</span>
+        </div>
+        <div v-if="!visibleSlots.length" class="panel empty-state"><strong>暂无体检时段</strong><p>{{me==='admin'?'可在运营工作台发布新时段。':'暂时没有可选时段，请稍后查看。'}}</p></div>
+        <div class="grid card-grid">
+          <article v-for="s in visibleSlots" :key="s.id" class="panel slot-card">
+            <div class="card-top"><span class="badge" :class="s.booked>=s.capacity?'badge-muted':'badge-success'">{{s.booked>=s.capacity?'已满':'有名额'}}</span><small>时段 #{{s.id}}</small></div>
+            <h2>{{s.package_name}}</h2>
+            <p class="site-name">{{s.site_name}}</p>
+            <div class="slot-time"><span>体检日期</span><strong>{{s.visit_day}} · {{s.start_time}}</strong></div>
+            <div class="availability"><p>剩余 {{s.capacity-s.booked}} / {{s.capacity}} 个名额</p><div class="capacity-track" aria-hidden="true"><span :style="{width:(s.capacity?Math.max(0,Math.min(100,(s.capacity-s.booked)/s.capacity*100)):0)+'%'}"></span></div></div>
+            <form v-if="me==='admin'" class="inline-form" @submit.prevent="capacity(s)"><label>总名额<input type="number" v-model.number="s.edit" :min="s.booked" max="999" required></label><button :disabled="busy">保存</button></form>
+            <button v-else :disabled="busy || s.booked>=s.capacity || has(s.id)" @click="book(s)">{{has(s.id)?'已预约':'预约此时段'}}</button>
+          </article>
+        </div>
+      </section>
+
+      <section v-if="tab===tabs[1]" class="content-section">
+        <div class="section-heading"><div><p class="eyebrow">预约记录</p><h1>{{tabs[1]}}</h1><p class="subtitle">{{me==='admin'?'查看订单状态并发布体检报告。':'查看预约、付款与体检报告。'}}</p></div><span class="badge">{{visibleOrders.length}} 笔记录</span></div>
+        <div v-if="paymentQr" class="panel payment-panel"><h2>微信支付</h2><p>请使用微信扫描下方二维码。</p><img :src="paymentQr" alt="微信支付二维码"></div>
+        <div v-if="!visibleOrders.length" class="panel empty-state"><strong>暂无预约记录</strong><p>预约成功后，可在这里查看服务进度。</p></div>
+        <div class="grid order-grid">
+          <article v-for="o in visibleOrders" :key="o.id" class="panel order-card">
+            <div class="card-top"><span class="badge" :class="o.active?'badge-success':'badge-muted'">{{o.active?'已预约':'已取消'}}</span><small>#{{o.id}} · {{o.owner_name}}</small></div>
+            <h2>{{o.package_name}}</h2>
+            <p class="slot-time">{{o.visit_day}} {{o.start_time}}</p>
+            <p class="order-payment">{{stateLabel(o.status)}} · <strong class="price">¥{{money(o.amount_cents)}}</strong></p>
+            <p v-if="o.report" class="report-note">报告 · {{o.report}}</p>
+            <div class="card-actions">
+              <button :disabled="busy" v-if="o.status==='UNPAID' && payMode==='demo' && me!=='admin'" @click="change('/orders/'+o.id+'/pay','POST',null,'模拟支付成功')">模拟支付</button>
+              <button :disabled="busy" v-if="payMode==='wechat' && me!=='admin' && ['PENDING','UNPAID'].includes(o.status)" @click="wechat(o)">微信扫码支付</button>
+              <button :disabled="busy" class="secondary-button" v-if="o.status==='PENDING'" @click="change('/payments/'+o.id+'/sync','POST',null,'状态已更新')">更新支付状态</button>
+              <button :disabled="busy" v-if="me==='admin' && ['PAID','LEGACY'].includes(o.status)" @click="publish(o)">发布报告</button>
+              <button :disabled="busy" class="secondary-button" v-if="o.active && !o.report && me!=='admin'" @click="cancel(o)">取消预约</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section v-if="tab===tabs[2]" class="content-section assistant-section">
+        <div class="section-heading">
+          <div><p class="eyebrow">智能服务</p><h1>预约助手</h1><p class="subtitle">查询个人预约，或检索预约、取消和签到规则。</p></div>
+          <span class="badge badge-success">AI 预约咨询</span>
+        </div>
+        <div class="panel assistant-composer">
+          <form class="assistant-form" @submit.prevent="ask"><label>你的问题<input v-model="q" required placeholder="怎么取消预约？"></label><button :disabled="busy">查询</button></form>
+          <small class="subtle">例如：预算 100 元以内，有哪些体检套餐仍可预约？</small>
+        </div>
+        <div v-if="!history.length" class="panel empty-state"><strong>有什么可以帮您？</strong><p>可以询问个人订单、可约时间或服务规则。涉及预约的操作将由您确认后执行。</p></div>
+        <div class="chat-list">
+          <article v-for="(a,i) in history" :key="i" class="panel chat-card">
+            <div class="chat-question"><span class="chat-avatar" aria-hidden="true">我</span><div><small>您的问题</small><strong>{{a.question}}</strong></div></div>
+            <div class="chat-response">
+              <div class="chat-meta"><span class="chat-avatar assistant-avatar" aria-hidden="true">AI</span><strong>青禾预约助手</strong><span class="badge">{{a.mode}}</span></div>
+              <p class="pre">{{a.answer || (busy?'正在整理回复…':'未收到回复，请重试。')}}</p>
+              <p v-if="a.retrieval_mode" class="chat-retrieval"><small>检索：{{a.retrieval_mode}} · {{a.embedding_model}} · {{a.vector_used?'真实向量':'稀疏/降级'}}</small></p>
+              <details v-if="a.trace?.length"><summary>查看 Agent 工具执行轨迹</summary><ol class="trace-list"><li v-for="(step,j) in a.trace" :key="j">{{step.tool}}</li></ol></details>
+              <details v-if="a.sources?.length"><summary>查看来源</summary><p v-for="(s,j) in a.sources" :key="j">{{s.title}} · v{{s.version}} · {{s.text}}</p></details>
+              <div v-if="a.proposal && !a.confirmed" class="confirmation-panel"><p>请核对以上预约信息。未确认不会执行预约操作。</p><button :disabled="busy" @click="confirmAction(a)">确认执行</button></div>
+              <p v-else-if="a.confirmed" class="badge badge-success">操作已确认</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section v-if="tab===tabs[3]" class="content-section">
+        <div class="section-heading"><div><p class="eyebrow">服务目录</p><h1>套餐与机构</h1><p class="subtitle">了解体检服务内容及到店地点。</p></div></div>
+        <h2 class="group-heading">体检套餐 <small>{{visibleCatalog.packs.length}} 项</small></h2>
+        <div v-if="!visibleCatalog.packs.length" class="panel empty-state">暂无套餐信息</div>
+        <div class="grid card-grid">
+          <article v-for="p in visibleCatalog.packs" :key="p.name" class="panel catalog-card">
+            <span class="badge">体检套餐</span><h2>{{p.name}}</h2><p>{{p.description}}</p>
+            <div class="catalog-price"><span>活动价</span><strong class="price">¥{{money(p.price_cents-p.discount_cents)}}</strong></div>
+            <p class="item-list">{{p.items.map(i=>i.name).join("、")}}</p>
+          </article>
+        </div>
+        <h2 class="group-heading">服务机构 <small>{{visibleCatalog.sites.length}} 家</small></h2>
+        <div v-if="!visibleCatalog.sites.length" class="panel empty-state">暂无机构信息</div>
+        <div class="grid card-grid">
+          <article v-for="s in visibleCatalog.sites" :key="s.id" class="panel catalog-card"><span class="badge">服务机构</span><h2>{{s.name}}</h2><p>{{s.address}}</p></article>
+        </div>
+      </section>
+
+      <clinic-workspace v-if="tab===tabs[4]" :vm="$root"></clinic-workspace>
+    </template>
+    <p role="status" class="status-message" :class="{visible:!!msg}">{{msg}}</p>
+    <footer class="app-footer">青禾体检 · 预约服务中心</footer>
+  </main>
+</div>
+<script src="/vue.global.prod.js"></script>
+<script src="/qrcode.min.js"></script>
+<script src="/workspace.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
+

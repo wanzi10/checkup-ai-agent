@@ -10,10 +10,10 @@ const label=(p,n)=>p.getByLabel(n,{exact:true});
 async function login(p,u,pwd='demo2026'){await label(p,'用户名').fill(u);await label(p,'密码').fill(pwd);await btn(p,'登录').click();await p.getByRole('button',{name:'退出 '+u}).waitFor();await p.locator('section article').first().waitFor();}
 async function saved(p,n){await btn(p,n).click();await p.getByRole('status').filter({hasText:'已保存'}).waitFor();}
 try {
- const admin=await page();await login(admin,'admin');
+ const admin=await page();await login(admin,'admin');await admin.getByLabel('显示验收测试数据').check();
  await btn(admin,'运营工作台').click();
  await label(admin,'机构名称').fill(site);await label(admin,'地址').fill('虚构验收地址');await saved(admin,'保存机构');
- await admin.getByText(site+' · 虚构验收地址').waitFor();
+ await admin.getByText(site+' · 虚构验收地址').waitFor();await admin.getByLabel('显示验收测试数据').uncheck();await admin.getByText(site+' · 虚构验收地址').waitFor({state:'hidden'});await admin.getByLabel('显示验收测试数据').check();await admin.getByText(site+' · 虚构验收地址').waitFor();
  await btn(admin,'体检项目').click();
  await label(admin,'项目名称').fill(item);await label(admin,'服务说明').fill('虚构测试项目');await saved(admin,'保存项目');
  await btn(admin,'套餐促销').click();await label(admin,'套餐名称').fill(pack);await label(admin,'用途说明').fill('浏览器验收');
@@ -26,7 +26,7 @@ try {
  const card=member.locator('article').filter({has:member.getByRole('heading',{name:pack,exact:true})});await card.getByText('剩余 3 / 3 个名额').waitFor();await btn(card,'预约此时段').click();await card.getByText('剩余 2 / 3 个名额').waitFor();
  await btn(member,'我的预约').click();let order=member.locator('article').filter({has:member.getByRole('heading',{name:pack,exact:true})});await btn(order,'模拟支付').click();await order.getByText(/已支付/).waitFor();
  await btn(member,'消息中心').click();await label(member,'人工客服').fill(ticket);await btn(member,'提交工单').click();await member.getByText(ticket,{exact:true}).waitFor();
- await admin.reload();await btn(admin,'运营工作台').click();await btn(admin,'客服').click();const row=admin.locator('article').filter({has:admin.getByText(ticket,{exact:true})});await row.getByPlaceholder('客服答复').fill('UI测试回复');await btn(row,'提交回复').click();await row.getByText('UI测试回复',{exact:true}).waitFor();
+ await admin.reload();await admin.getByLabel('显示验收测试数据').check();await btn(admin,'运营工作台').click();await btn(admin,'客服').click();const row=admin.locator('article').filter({has:admin.getByText(ticket,{exact:true})});await row.getByPlaceholder('客服答复').fill('UI测试回复');await btn(row,'提交回复').click();await row.getByText('UI测试回复',{exact:true}).waitFor();
  await member.reload();await btn(member,'消息中心').click();await member.getByText('UI测试回复',{exact:true}).waitFor();await btn(member,'预约助手').click();await member.getByPlaceholder('怎么取消预约？').fill('我的订单');await btn(member,'查询').click();await member.getByText(/订单 #.*UI套餐/).waitFor();
  // Return the test reservation capacity, without touching any preexisting record.
  await btn(member,'我的预约').click();await btn(order,'取消预约').click();await order.getByText(/已模拟退款/).waitFor();await btn(member,'可约时段').click();await card.getByText('剩余 3 / 3 个名额').waitFor();
