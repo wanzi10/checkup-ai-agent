@@ -1,4 +1,4 @@
-param([int]$Port=18735,[int]$AgentPort=18737)
+param([int]$Port=18738,[int]$AgentPort=18739)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 foreach($entry in @(@("app-$Port","java.exe",'checkup-center-2.0.0.jar'),@("agent-$AgentPort","python.exe","--port $AgentPort"))){

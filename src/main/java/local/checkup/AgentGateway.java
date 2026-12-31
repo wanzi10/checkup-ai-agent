@@ -21,16 +21,37 @@ public class AgentGateway {
  private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
  AgentGateway(Clinic c,BookingService b,ObjectMapper j){clinic=c;booking=b;json=j;}
  String identity(HttpSession s){String u=(String)s.getAttribute("user");if(u==null||!clinic.enabled(u))throw new Api.Access(false);return u;}
- private static boolean fixtureName(Object value){return value!=null && java.util.regex.Pattern.matches("(?i)^(?:UI(?:机构|项目|套餐|规则|工单)|边界(?:机构[AB]?|套餐)|验收套餐)[a-z0-9]{8}$",String.valueOf(value));}
- private static boolean fixtureUser(String user){return user!=null && user.matches("(?i)^(?:(?:ui|trial|edgeA|edgeB)[a-z0-9]{8}|eval[a-z0-9]{8}\\d{1,2})$");}
- private static List<Map<String,Object>> displayRows(List<Map<String,Object>> rows,String owner,String... keys){
-  if(fixtureUser(owner))return rows;
-  return rows.stream().filter(row->Arrays.stream(keys).noneMatch(key->fixtureName(row.get(key)))).toList();
+ // Browsers must serialize exactly one HTTP(S) origin. Internal clients
+ // (Python MCP bridge, CLI) send no Origin and are still session-authenticated.
+ private static boolean validOrigin(URI uri){
+  return uri.getScheme()!=null && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+   && uri.getHost()!=null && uri.getRawUserInfo()==null && uri.getRawQuery()==null && uri.getRawFragment()==null
+   && (uri.getRawPath()==null || uri.getRawPath().isEmpty()) && uri.getPort()<=65535 && uri.getPort()!=0
+   && uri.getRawAuthority().equalsIgnoreCase(uri.getHost()+(uri.getPort()>=0?":"+uri.getPort():""));
  }
+ private static int effectivePort(URI uri){
+  return uri.getPort()>=0?uri.getPort():("https".equalsIgnoreCase(uri.getScheme())?443:80);
+ }
+ static void checkOrigin(HttpServletRequest req){
+  var values=req.getHeaders("Origin");
+  if(values==null||!values.hasMoreElements())return;
+  String origin=values.nextElement();
+  if(values.hasMoreElements())throw new Api.Access(true);
+  String host=req.getHeader("Host"),scheme=req.getScheme();
+  if(origin==null||host==null||scheme==null)throw new Api.Access(true);
+  try{
+   URI supplied=URI.create(origin),expected=URI.create(scheme+"://"+host);
+   if(!validOrigin(supplied)||!validOrigin(expected)
+      ||!supplied.getScheme().equalsIgnoreCase(expected.getScheme())
+      ||!supplied.getHost().equalsIgnoreCase(expected.getHost())
+      ||effectivePort(supplied)!=effectivePort(expected))throw new Api.Access(true);
+  }catch(IllegalArgumentException ex){throw new Api.Access(true);}
+ }
+
  static final List<String> tools=List.of("member","sites","packages","items","slots","orders","knowledge","propose_book","propose_cancel","propose_reschedule");
  @PostMapping("/mcp") Object mcp(@RequestBody JsonNode input,HttpSession s,HttpServletRequest req,HttpServletResponse res) throws Exception{
   String u=identity(s);
-  var origin=req.getHeader("Origin");if(origin!=null&&!URI.create(origin).getAuthority().equalsIgnoreCase(req.getHeader("Host")))throw new Api.Access(true);
+  checkOrigin(req);
   String method=input.path("method").asText();
   if(method.startsWith("notifications/")){res.setStatus(202);return null;}
   var id=input.path("id");Object result;
@@ -42,9 +63,9 @@ public class AgentGateway {
     if(!tools.contains(n))throw new IllegalArgumentException("工具不可用");
     data=switch(n){
      case "member" -> clinic.jdbc().queryForMap("select username,tier from clinic_account where username=?",u);
-     case "sites" -> displayRows(clinic.listSites(),u,"name");case "items" -> displayRows(clinic.listItems(),u,"name");case "packages" -> displayRows(clinic.packs(),u,"name");
+     case "sites" -> FixtureVisibility.displayRows(clinic.listSites(),u,"name");case "items" -> FixtureVisibility.displayRows(clinic.listItems(),u,"name");case "packages" -> FixtureVisibility.displayPacks(clinic.packs(),u);
      case "orders" -> booking.orders(u,false).stream().map(row->{var m=new LinkedHashMap<>(row);m.remove("report");return m;}).toList();
-     case "slots" -> displayRows(booking.slots(),u,"package_name","site_name");case "knowledge" -> displayRows(clinic.docs(),u,"title");
+     case "slots" -> FixtureVisibility.displayRows(booking.slots(),u,"package_name","site_name");case "knowledge" -> FixtureVisibility.displayRows(clinic.docs(),u,"title");
      default -> {if(u.equals("admin")||!args.path("id").canConvertToLong()||args.path("id").asLong()<1)throw new IllegalArgumentException("操作或编号无效");
       long target=args.path("id").asLong(),slot=args.path("slot").asLong();
       if(n.equals("propose_reschedule")&&slot<1)throw new IllegalArgumentException("新时段无效");

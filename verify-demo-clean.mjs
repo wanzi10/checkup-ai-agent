@@ -4,12 +4,12 @@ const base=process.env.CHECKUP_TEST_URL||'http://127.0.0.1:18738';
 const fixture=/^(?:UI(?:机构|项目|套餐|规则|工单)|边界(?:机构[AB]?|套餐)|验收套餐)[a-z0-9]{8}$/i;
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const errors=[];
-async function login(name){
- const p=await browser.newPage();
+async function login(name,password='demo2026',viewport){
+ const p=await browser.newPage(viewport?{viewport}:{});
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(base);
  await p.getByLabel('用户名',{exact:true}).fill(name);
- await p.getByLabel('密码',{exact:true}).fill('demo2026');
+ await p.getByLabel('密码',{exact:true}).fill(password);
  await p.getByRole('button',{name:'登录',exact:true}).click();
  await p.getByRole('button',{name:'退出 '+name,exact:true}).waitFor();
  await p.locator('section article').first().waitFor();
@@ -43,6 +43,20 @@ try{
   const j=await r.json();out[name]=JSON.parse(j.result.content[0].text)
  }return out});
  for(const [k,rows] of Object.entries(result))assert.ok(!rows.some(r=>[r.name,r.title,r.package_name,r.site_name].some(x=>fixture.test(String(x||'')))),k);
+ const favicon=await fetch(base+'/favicon.ico');
+ assert.equal(favicon.status,200,'favicon must resolve');
+ assert.ok((await favicon.arrayBuffer()).byteLength>0,'favicon is nonempty');
+ const evalUser='eval'+Date.now().toString(36).slice(-8).padStart(8,'0')+'1', evalPassword='auditTest2026';
+ const created=await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:evalUser,password:evalPassword})});
+ assert.equal(created.status,200,'eval fixture registration');
+ const evaluator=await login(evalUser,evalPassword,{width:390,height:844});
+ await btn(evaluator,'套餐与机构').click();
+ const evalTitles=await evaluator.locator('article h2').allTextContents();
+ assert.deepEqual(evalTitles,titles,'evaluation UI should match normal account');
+ assert.ok(await evaluator.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'mobile evaluator horizontal overflow');
+ await admin.setViewportSize({width:390,height:844});
+ assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'mobile admin horizontal overflow');
+ console.log('PASS: eval UI uses normal catalog, mobile member/admin layouts fit, favicon 200.');
  assert.deepEqual(errors,[]);
  console.log('PASS: clean catalog/knowledge, reversible test-data toggle, normal member UI and MCP exclude validation records.');
  console.log('Visible packages:',normal.length,'including fixtures:',expanded.length);

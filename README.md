@@ -122,6 +122,11 @@ $env:CHECKUP_EMBEDDING_LOCAL_ONLY="1"
 
 ```powershell
 $env:CHECKUP_TEST_URL='http://127.0.0.1:18738'
+node verify-api-hardening.mjs
+node verify-mcp-guard.mjs
+node verify-demo-clean.mjs
+node verify-browser.mjs
+node verify.mjs
 node verify-clinic.mjs
 node verify-boundaries.mjs
 node verify-workspace.mjs
@@ -169,3 +174,12 @@ Docker 验证时，目标 URL 改为部署机器入口或授权的转发地址�
 ### 演示界面
 
 会员预约端和运营管理端采用统一的响应式医疗产品视觉样式。正常用户和普通 AI 工具查询默认不展示自动化测试生成的临时机构、套餐、项目、知识库规则等；管理员可使用“显示验收测试数据”开关恢复查看。过滤仅用于演示与目录，未删除原始测试数据，不改变实际订单权限。使用 `node verify-demo-clean.mjs` 验证隐藏、恢复及普通账号 AI 工具过滤；`node verify-workspace.mjs` 验证完整浏览器流程。390px 移动视图无横向滚动。
+
+### 2026-12-31 独立验收整改（Windows）
+
+- 排班容量接口仅接受合法 JSON 整数；漏传、null、字符串、小数、布尔值和越界数均返回 400 且不修改容量，管理员显式传 0 仍可关闭未预约时段。
+- 普通会员与 eval 评测账号统一采用干净目录视图：REST、页面和 MCP 隐藏合成夹具及嵌套夹具项目；运营管理员的 REST 数据保留全量以支持可逆显示开关，验收创建账号仍可操作夹具。此处是演示数据展示规则，不替代身份权限或数据隔离。
+- MCP 有 Origin 头时要求合法同源 HTTP(S) Origin，异常、null 和跨域统一 403；无 Origin 的内部客户端仍须通过会话认证。非法路径参数及不可解析的请求体统一中文 400。增加 favicon、统一 Windows v2 启停与验收脚本默认端口；三个历史验收脚本拒绝缺少 v2 标记的目标，Docker 映射仍可使用 `CHECKUP_TEST_URL` 显式指定。
+- Windows 含历史夹具的演示数据库：构建成功，8 项回归脚本全部通过；新增容量/路径/API 夹具专测、MCP Origin/评测账号专测、移动端和 favicon 验证。30 条 AI 合成回归 30/30，16/16 来源命中、16/16 使用真实向量、MRR 0.8854、4/4 无匹配拒答、3/3 医疗边界、2/2 多步工具编排、30/30 未修改订单；p50 3.755s、p95 9.406s。曾失败的 A01 恢复为 packages → slots → propose_book，生成确认提案而未执行预约。
+- 全新隔离 MySQL 数据库（保存的数据仅为初始演示种子）再次执行相同 30 条用例：30/30，16/16 真实向量来源命中、MRR 0.8854，A01/A02 两条多步轨迹通过，30/30 订单未变更；p50 3.568s、p95 9.997s。旧版端口误指向测试也会在版本标记检查处停止。
+- 以上是 Windows 修正后回归，并非公网部署、真实支付或生产压力测试的证明；模型答案事实质量仍需人工抽样。Docker 历史验收记录保留，本次代码修复未重新部署 VM。

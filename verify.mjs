@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
-const base=process.env.CHECKUP_TEST_URL??'http://127.0.0.1:18735';
+const base=(process.env.CHECKUP_TEST_URL||'http://127.0.0.1:18738').replace(/\/$/,'');
+console.log('Legacy API regression target:',base);
+const marker=await fetch(base+'/workspace.js');assert.equal(marker.status,200,'v2 required');assert.ok((await marker.text()).includes('clinicWorkspace'),'Refusing legacy/non-v2 target');
+const suffix=Date.now().toString(36),pwd='demoTest2026',userA='edgeA'+suffix,userB='edgeB'+suffix,pack='边界套餐'+suffix;
+for(const user of [userA,userB]){const r=await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user,password:pwd})});assert.equal(r.status,200,'synthetic registration');}
 async function client(user){
- const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user,password:'demo2026'})});
+ const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user,password:user==='admin'?(process.env.CHECKUP_TEST_ADMIN_PASSWORD||'demo2026'):pwd})});
  assert.equal(login.status,200);
  const cookie=login.headers.get('set-cookie').split(';')[0];
  return async(path,method='GET',body)=>{const res=await fetch(base+'/api'+path,{method,headers:{Cookie:cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const text=await res.text();return {status:res.status,data:text?JSON.parse(text):null}};
 }
-const [a,b,admin]=await Promise.all(['member1','member2','admin'].map(client));
+const [a,b,admin]=await Promise.all([userA,userB,'admin'].map(client));
 assert.equal((await fetch(base+'/api/orders')).status,401);
-const s=(await admin('/slots')).data.find(s=>s.booked===0 && s.capacity>0);
+const catalog=(await admin('/catalog')).data;
+assert.equal((await admin('/admin/packages','POST',{name:pack,description:'旧接口回归验收专用套餐',price:9000,discount:0,items:[catalog.items[0].id]})).status,200);
+const date=new Date(Date.now()+16*86400000).toISOString().slice(0,10);
+assert.equal((await admin('/admin/slots','POST',{name:pack,site:catalog.sites[0].id,day:date,time:'10:30',capacity:2})).status,200);
+const s=(await admin('/slots')).data.find(s=>s.package_name===pack&&s.booked===0&&s.capacity>0);
 assert.ok(s,'Need an empty future slot');
 const caps='/slots/'+s.id+'/capacity', book='/slots/'+s.id+'/book';
 let winner,id;

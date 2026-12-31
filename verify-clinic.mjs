@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-const base=process.env.CHECKUP_TEST_URL||'http://127.0.0.1:18735';
+const base=(process.env.CHECKUP_TEST_URL||'http://127.0.0.1:18738').replace(/\/$/,'');
+console.log('Clinic verification target:',base);
+const marker=await fetch(base+'/workspace.js');assert.equal(marker.status,200,'v2 required');assert.ok((await marker.text()).includes('clinicWorkspace'),'Refusing legacy/non-v2 target');
 const suffix=Date.now().toString(36),username='trial'+suffix;
 async function call(cookie,path,method='GET',body){let r=await fetch(base+'/api'+path,{method,headers:{Cookie:cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let t=await r.text();return {r,data:t?JSON.parse(t):null}}
 async function login(user,password){const {r}=await call('','/login','POST',{user,password});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]}
@@ -28,7 +30,8 @@ await ok(admin,'/admin/tickets/'+ticket.id,'POST',{text:'已登记'});assert.equ
 async function chat(q){const res=await fetch(base+'/api/agent/chat',{method:'POST',headers:{Cookie:member,'Content-Type':'application/json'},body:JSON.stringify({question:q})});const frames=(await res.text()).split('\n\n').filter(Boolean).map(s=>JSON.parse(s.slice(5)));assert.ok(frames.at(-1).done,JSON.stringify(frames));return {meta:frames[0].meta,text:frames.map(f=>f.replace||f.delta||'').join(''),fallback:frames.some(f=>f.replace)}}
 assert.ok((await chat('我的订单')).text.includes('#'+o.id));
 assert.equal((await chat('推荐预算100元以内的套餐')).meta.choices.every(p=>(p.price_cents-p.discount_cents)<=10000),true);
-let other=(await ok(member,'/slots')).find(s=>s.id!==slot.id && s.booked<s.capacity);
+await ok(admin,'/admin/slots','POST',{name,site:catalog.sites[0].id,day:date,time:'14:30',capacity:2});
+let other=(await ok(member,'/slots')).find(s=>s.package_name===name&&s.id!==slot.id&&s.booked<s.capacity);assert.ok(other,'Second synthetic slot required');
 let proposal=(await chat('预约时段 '+other.id)).meta.proposal;
 await ok(member,'/agent/confirm','POST',{token:proposal.token});assert.equal((await call(member,'/agent/confirm','POST',{token:proposal.token})).r.status,409);
 let entry=(await ok(member,'/orders')).find(r=>r.slot_id===other.id && r.active);

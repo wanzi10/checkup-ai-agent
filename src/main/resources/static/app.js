@@ -3,7 +3,7 @@ createApp({
  data:()=>({...workspaceData(),me:null,user:'member1',pass:'',tab:'',slots:[],orders:[],q:'',answer:null,msg:'',busy:false}),
  computed:{
   tabs(){return [this.me==='admin'?'排班管理':'可约时段',this.me==='admin'?'全部预约':'我的预约','预约助手','套餐与机构',this.me==='admin'?'运营工作台':'消息中心']},
-  showFixtures(){return (this.me==='admin'&&this.showTestData)||fixtureAccount(this.me)},
+  showFixtures(){return (this.me==='admin'&&this.showTestData)||/^(?:ui|trial|edgeA|edgeB)[a-z0-9]{8}$/i.test(String(this.me||''))},
   visibleCatalog(){const keep=x=>this.showFixtures||!fixtureName(x.name);return {packs:this.catalog.packs.filter(keep),sites:this.catalog.sites.filter(keep),items:this.catalog.items.filter(keep)}},
   visibleSlots(){return this.slots.filter(s=>this.showFixtures||(!fixtureName(s.package_name)&&!fixtureName(s.site_name)))},
   visibleOrders(){return this.me!=='admin'||this.showFixtures?this.orders:this.orders.filter(o=>!fixtureAccount(o.owner_name)&&!fixtureName(o.package_name))},

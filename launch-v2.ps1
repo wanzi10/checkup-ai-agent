@@ -1,4 +1,4 @@
-param([int]$Port=18735,[int]$AgentPort=18737)
+param([int]$Port=18738,[int]$AgentPort=18739)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 . .\start-mysql.ps1
